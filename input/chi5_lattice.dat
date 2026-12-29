@@ -1,0 +1,21 @@
+# Axial susceptibility of 2+1 flavor QCD at the physical point, chi_5/(N_c T^2), from Fig. 8 of
+#   B. B. Brandt, G. Endrodi, E. Garnacho-Velasco, G. Marko, "On the absence of the chiral magnetic effect
+#   in equilibrium QCD", arXiv:2405.09484
+# The paper gives no table. The values were read from the vector graphics of the figure, whose dashed line
+# at 1/3 is recovered to 6 digits. No continuum limit: N_t = 6 and 8 only.
+# The free value is 1/3, so the ratio to massless quarks is R = 3 * column 2, and chi_5 = 3 T^2 R for u, d and s.
+# EoS_Q5 uses R = exp[-(T0/T)^k], T0 = 220.8(2.1) MeV and k = 2.24(8): chi^2 = 13.9 for 10 degrees of freedom.
+#
+# T (MeV)   chi_5/(N_c T^2)   error    lattice
+113.5        0.0024           0.0161   24^3x6
+114.4       -0.0112           0.0263   24^3x8
+152.5        0.0327           0.0042   24^3x6
+162.9        0.0379           0.0103   24^3x8
+197.8        0.0729           0.0150   24^3x8
+220.1        0.1265           0.0063   24^3x6
+220.1        0.1266           0.0063   16^3x6
+250.3        0.1780           0.0087   24^3x8
+263.8        0.1551           0.0096   24^3x6
+263.8        0.1586           0.0105   16^3x6
+333.7        0.2227           0.0056   24^3x6
+333.7        0.2226           0.0053   16^3x6

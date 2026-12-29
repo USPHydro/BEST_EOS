@@ -11,3 +11,8 @@ EoS
 
 # Optional local HRG input tables
 /input/Press_HRG_SMASH_*.dat
+
+# Equation of state with electric and axial charge (folder q5)
+/EoS_Q5
+*.bin
+__pycache__/

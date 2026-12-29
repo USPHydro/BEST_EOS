@@ -38,3 +38,8 @@ with T_match(muB) = T0 + kappa/T0 * muB^2 - 23 MeV and DeltaT = 17 MeV.
 To invert the EOS tables from TmuB to enB you should type 
 
 python ./utilities/mapEOS_TmuB_to_enB.py [Folder with EOS Tables WITHOUT / in the end]
+
+Electric and axial charge (branch BEST_EOS_Q5)
+
+The folder q5 extends this equation of state to (T, muB, muQ, mu5) and inverts it to
+(e, nB, nQ, n5) for PRAIA. See q5/README.md.
