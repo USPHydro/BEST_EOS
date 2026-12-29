@@ -37,6 +37,11 @@
 /* default settings */
 int verbose=0;
 int print=0;
+/* |argument| of the tanh of the HRG merging beyond which only one side is used. It was 4.5,
+ * where the weight of the other side is still 1.2e-4: the pressure had a small step there, visible
+ * in the second derivatives. At 12 the weight is 4e-11. */
+#define MERGE_CUT 12.0
+
 int strange=0;
 int lattice=0;
 int lattice_filter=0;
@@ -396,26 +401,26 @@ void do_lattice() /*{{{*/
 			Tval = (double) i; muBval = (double) j;
 			Targum = (Tval - (T0 + kappa/T0*muBval*muBval - 23.0))/deltaT;
 
-			if (Targum>=4.5)
+			if (Targum >= MERGE_CUT)
 				PressTotHRGMat[i][j] = PressLATonlyFilterMat[i][j];
-			else if (Targum<=-4.5)
+			else if (Targum <= -MERGE_CUT)
 				PressTotHRGMat[i][j] = PressHRGMat[i][j];
 			else
 				PressTotHRGMat[i][j] = PressLATonlyFilterMat[i][j]*0.5*(1.0 + tanh(Targum))
 																+ PressHRGMat[i][j]*0.5*(1.0 - tanh(Targum));
 
-			if(Targum >= 4.5)
+			if(Targum >= MERGE_CUT)
 				dPressTotHRGdTMat[i][j] = dPressLATonlydTMat[i][j];
-			else if(Targum <= -4.5)
+			else if(Targum <= -MERGE_CUT)
 				dPressTotHRGdTMat[i][j] = dPressHRGdTMat[i][j];
 			else
 				dPressTotHRGdTMat[i][j] = dPressLATonlydTMat[i][j]*0.5*(1.0 + tanh(Targum))
 													+ dPressHRGdTMat[i][j]*0.5*(1.0 - tanh(Targum))
 													+ PressLATonlyFilterMat[i][j]*0.5/deltaT*pow(cosh(Targum),-2)
 													- PressHRGMat[i][j]*0.5/deltaT*pow(cosh(Targum),-2);
-			if(Targum >= 4.5)
+			if(Targum >= MERGE_CUT)
 				dPressTotHRGdmuBMat[i][j] = dPressLATonlydmuBMat[i][j];
-			else if(Targum <= -4.5)
+			else if(Targum <= -MERGE_CUT)
 				dPressTotHRGdmuBMat[i][j] = dPressHRGdmuBMat[i][j];
 			else
 				dPressTotHRGdmuBMat[i][j] =
@@ -424,9 +429,9 @@ void do_lattice() /*{{{*/
 					- PressLATonlyFilterMat[i][j]*0.5*pow(cosh(Targum),-2)*(2*kappa/T0*muBval)/deltaT
 					+ PressHRGMat[i][j]*0.5*pow(cosh(Targum),-2)*(2*kappa/T0*muBval)/deltaT;
 
-			if(Targum >= 4.5)
+			if(Targum >= MERGE_CUT)
 				d2PressTotHRGdT2Mat[i][j] = d2PressLATonlydT2Mat[i][j];
-			if(Targum <= -4.5)
+			if(Targum <= -MERGE_CUT)
 				d2PressTotHRGdT2Mat[i][j] = d2PressHRGdT2Mat[i][j];
 			else
 				d2PressTotHRGdT2Mat[i][j] =
@@ -437,9 +442,9 @@ void do_lattice() /*{{{*/
 					- PressLATonlyFilterMat[i][j]*pow(cosh(Targum),-2)*tanh(Targum)/pow(deltaT,2)
 					+ PressHRGMat[i][j]*pow(cosh(Targum),-2)*tanh(Targum)/pow(deltaT,2);
 
-			if(Targum >= 4.5)
+			if(Targum >= MERGE_CUT)
 				d2PressTotHRGdmuB2Mat[i][j] = d2PressLATonlydmuB2Mat[i][j];
-			if(Targum <= -4.5)
+			if(Targum <= -MERGE_CUT)
 				d2PressTotHRGdmuB2Mat[i][j] = d2PressHRGdmuB2Mat[i][j];
 			else
 				d2PressTotHRGdmuB2Mat[i][j] =
@@ -454,9 +459,9 @@ void do_lattice() /*{{{*/
 						*(2*tanh(Targum)*(2*kappa/T0*muBval)/deltaT*(2*kappa/T0*muBval)/deltaT
 							+ 2*kappa/T0/deltaT);
 
-			if(Targum >= 4.5)
+			if(Targum >= MERGE_CUT)
 				d2PressTotHRGdTdmuBMat[i][j] = d2PressLATonlydTdmuBMat[i][j];
-			if(Targum <= -4.5)
+			if(Targum <= -MERGE_CUT)
 				d2PressTotHRGdTdmuBMat[i][j] = d2PressHRGdTdmuBMat[i][j];
 			else
 				d2PressTotHRGdTdmuBMat[i][j] =
@@ -1010,26 +1015,26 @@ void merge_HRG() /*{{{*/
 		Tval = (double) i; muBval = (double) j;
   	Targum = (Tval - (T0 + kappa/T0*muBval*muBval - 23.0))/deltaT;
 
-  	if (Targum>=4.5)				
+  	if (Targum >= MERGE_CUT)				
 			PressTotHRGMat[i][j] = PressTotMat[i][j];
-		else if (Targum<=-4.5)	
+		else if (Targum <= -MERGE_CUT)	
 			PressTotHRGMat[i][j] = PressHRGMat[i][j];
   	else 										
 			PressTotHRGMat[i][j] = PressTotMat[i][j]*0.5*(1.0 + tanh(Targum)) 
                              	+ PressHRGMat[i][j]*0.5*(1.0 - tanh(Targum));
 	
-  	if(Targum >= 4.5)       
+  	if(Targum >= MERGE_CUT)       
 			dPressTotHRGdTMat[i][j] = dPressTotdTMat[i][j];
-  	else if(Targum <= -4.5)      
+  	else if(Targum <= -MERGE_CUT)      
 			dPressTotHRGdTMat[i][j] = dPressHRGdTMat[i][j];
   	else                    
 			dPressTotHRGdTMat[i][j] = dPressTotdTMat[i][j]*0.5*(1.0 + tanh(Targum))
                         + dPressHRGdTMat[i][j]*0.5*(1.0 - tanh(Targum))
                         + PressTotMat[i][j]*0.5/deltaT*pow(cosh(Targum),-2)
                         - PressHRGMat[i][j]*0.5/deltaT*pow(cosh(Targum),-2);       
-  	if(Targum >= 4.5)       
+  	if(Targum >= MERGE_CUT)       
 			dPressTotHRGdmuBMat[i][j] = dPressTotdmuBMat[i][j];
-  	else if(Targum <= -4.5)      
+  	else if(Targum <= -MERGE_CUT)      
 			dPressTotHRGdmuBMat[i][j] = dPressHRGdmuBMat[i][j];
   	else                    
 			dPressTotHRGdmuBMat[i][j] = 
@@ -1038,9 +1043,9 @@ void merge_HRG() /*{{{*/
         - PressTotMat[i][j]*0.5*pow(cosh(Targum),-2)*(2*kappa/T0*muBval)/deltaT
         + PressHRGMat[i][j]*0.5*pow(cosh(Targum),-2)*(2*kappa/T0*muBval)/deltaT;
 
-  	if(Targum >= 4.5)       
+  	if(Targum >= MERGE_CUT)       
 			d2PressTotHRGdT2Mat[i][j] = d2PressTotdT2Mat[i][j];
-  	if(Targum <= -4.5)      
+  	if(Targum <= -MERGE_CUT)      
 			d2PressTotHRGdT2Mat[i][j] = d2PressHRGdT2Mat[i][j];
   	else                    
 			d2PressTotHRGdT2Mat[i][j] = 
@@ -1051,9 +1056,9 @@ void merge_HRG() /*{{{*/
         - PressTotMat[i][j]*pow(cosh(Targum),-2)*tanh(Targum)/pow(deltaT,2) 
         + PressHRGMat[i][j]*pow(cosh(Targum),-2)*tanh(Targum)/pow(deltaT,2);   
 
-  	if(Targum >= 4.5)       
+  	if(Targum >= MERGE_CUT)       
 			d2PressTotHRGdmuB2Mat[i][j] = d2PressTotdmuB2Mat[i][j];
-  	if(Targum <= -4.5)      
+  	if(Targum <= -MERGE_CUT)      
 			d2PressTotHRGdmuB2Mat[i][j] = d2PressHRGdmuB2Mat[i][j];
    	else                    
 			d2PressTotHRGdmuB2Mat[i][j] = 
@@ -1068,9 +1073,9 @@ void merge_HRG() /*{{{*/
 					*(2*tanh(Targum)*(2*kappa/T0*muBval)/deltaT*(2*kappa/T0*muBval)/deltaT
           	+ 2*kappa/T0/deltaT);
 
-  	if(Targum >= 4.5)       
+  	if(Targum >= MERGE_CUT)       
 			d2PressTotHRGdTdmuBMat[i][j] = d2PressTotdTdmuBMat[i][j];
-  	if(Targum <= -4.5)      
+  	if(Targum <= -MERGE_CUT)      
 			d2PressTotHRGdTdmuBMat[i][j] = d2PressHRGdTdmuBMat[i][j];
   	else                    
 			d2PressTotHRGdTdmuBMat[i][j] = 
