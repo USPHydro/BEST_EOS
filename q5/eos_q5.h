@@ -182,7 +182,7 @@ public:
     Baseline baseline = BEST;
     bool strangeness_neutral = false;           // false: mu_S = 0, true: n_S = 0
 
-    // Domain where the EoS is used. Outside of it the inversion projects the densities.
+    // Domain where the EoS is used. Outside of it the inversion reduces the densities.
     double T_min = 30., T_max = 800., muB_max = 600., muQ_over_T_max = 1.5, muS_over_T_max = 3., mu5_over_T_max = 1.8;
 
     double g_massless = 42.25;                  // gluons and quarks in p = g pi^2 T^4/90 (baseline = massless)
@@ -716,29 +716,39 @@ public:
         return false;
     }
 
-    // Returns the fraction lambda of the densities that fits in the domain at this energy density:
-    // 1 when the point is inside, otherwise the largest lambda < 1 with (e, lambda n) inside. The
-    // state x is that of (e, lambda n), so p, T and mu are continuous across the boundary.
+    // Fractions of the densities that fit in the domain at this energy density
+    struct Fraction {
+        double BQ = 1., A = 1.;                 // of n_B, n_Q and n_S together, and of n_5
+        bool all() const { return BQ >= 1. && A >= 1.; }
+    };
+
+    // Solves (e, n). Where the domain has no solution, the densities are reduced until there is one: first n_5
+    // alone, and n_B and n_Q only if they do not fit with n_5 = 0. The state x is that of the reduced densities,
+    // so p, T and mu are continuous at the boundary, and an n_5 that does not fit leaves n_B and n_Q as they are.
+    // This matters in the cold fluid: below 100 MeV chi_5 is so small that almost no n_5 fits.
     //
     // For mu_B above 400 to 500 MeV and T < 155 MeV the BEST pressure is not convex, because of the
     // merging with the hadron gas, and there may be a second solution beyond the unstable region. Below 170 MeV
     // a state is accepted only if stable states connect it to mu = 0 at this energy density.
-    double solveOrProject(const double* target, double* x) const {
-        startAtZeroMu(target[iT], x);
-        double y[NVAR];
-        copy(x, y);
-        if (solve(target, y) && connected(x, y)) { copy(y, x); return 1.; }
+    Fraction solveOrProject(const double* target, double* x) const {
+        Fraction f;
+        double zero[NVAR], y[NVAR];
+        startAtZeroMu(target[iT], zero);
+        copy(zero, y);
+        if (solve(target, y) && connected(zero, y)) { copy(y, x); return f; }
 
-        double t[NVAR], good = 0., dl = 0.25;
-        t[iT] = target[iT];
-        while (good < 1.) {
-            const double l = std::min(good + dl, 1.);
-            for (int a = 1; a < NVAR; a++) t[a] = l*target[a];
-            copy(x, y);
-            if (solve(t, y) && connected(x, y)) { good = l; copy(y, x); }
-            else { dl *= 0.5; if (dl < 1e-4*std::max(good, 1e-4)) break; }
+        double from[NVAR] = {target[iT], 0., 0., 0., 0.}, to[NVAR];
+        copy(target, to);
+        to[i5] = 0.;
+        copy(zero, x);
+        f.BQ = reach(zero, from, to, x);
+        if (target[i5] != 0.) {
+            for (int a = 1; a < NVAR; a++) from[a] = f.BQ*to[a];
+            copy(from, to);
+            to[i5] = target[i5];
+            f.A = reach(zero, from, to, x);
         }
-        return good >= 1. ? 1. : good;
+        return f;
     }
 
 private:
@@ -746,6 +756,21 @@ private:
     double lnT0, dlnT;
 
     static void copy(const double* from, double* to) { for (int a = 0; a < NVAR; a++) to[a] = from[a]; }
+
+    // Largest fraction of the way between two sets of densities, at the same e, that has a solution in the domain.
+    // x is the state at the start and, at the end, the state at that fraction. zero is the state with mu = 0.
+    double reach(const double* zero, const double* from, const double* to, double* x) const {
+        double t[NVAR], y[NVAR], good = 0., dl = 1.;
+        t[iT] = from[iT];
+        while (good < 1.) {
+            const double l = std::min(good + dl, 1.);
+            for (int a = 1; a < NVAR; a++) t[a] = from[a] + l*(to[a] - from[a]);
+            copy(x, y);
+            if (solve(t, y) && connected(zero, y)) { good = l; copy(y, x); }
+            else { dl *= 0.5; if (dl < 1e-4*std::max(good, 1e-4)) break; }
+        }
+        return good;
+    }
 
     // True if p/T is convex along the segment from x to y in (1/T, mu/T)
     bool connected(const double* x, const double* y) const {

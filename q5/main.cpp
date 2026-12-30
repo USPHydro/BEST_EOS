@@ -62,8 +62,8 @@ int writeTable(const EosQ5& eos, const Param& par, const std::string& path) {
             double target[NVAR] = {e, 0., 0., 0., 0.}, x[NVAR], y = 1.;
             for (int k = 0; k < 3; k++) {       // the second and third passes refine the precision
                 target[charge[a]] = y*e34;
-                const double f = inv.solveOrProject(target, x);
-                y *= std::max(f, 1e-7)*(k < 2 ? 1.5 : 1.05);
+                const Inversion::Fraction f = inv.solveOrProject(target, x);
+                y *= std::max(charge[a] == i5 ? f.A : f.BQ, 1e-7)*(k < 2 ? 1.5 : 1.05);
             }
             t.ymax[a][i] = y;
         }
@@ -80,7 +80,7 @@ int writeTable(const EosQ5& eos, const Param& par, const std::string& path) {
         auto y = [&](int a) { return t.n[a] > 1 ? (t.lo[a] + id[a]*t.step(a))*t.ymax[a-1][id[0]] : 0.; };
         const double target[NVAR] = {e, y(1)*e34, y(2)*e34, 0., y(3)*e34};
         double x[NVAR];
-        const double inside = inv.solveOrProject(target, x);
+        const Inversion::Fraction fit = inv.solveOrProject(target, x);
         Thermo o;
         eos.thermo(x, o);
         double dp_de, dp_dn[NVAR], cs2 = 0.;
@@ -92,8 +92,9 @@ int writeTable(const EosQ5& eos, const Param& par, const std::string& path) {
         v[TableQ5::MUB] = float(x[iB]/e14);
         v[TableQ5::MUQ] = float(x[iQ]/e14);
         v[TableQ5::MU5] = float(x[i5]/e14);
-        v[TableQ5::INSIDE] = float(inside);
-        if (inside < 1.) outside++;
+        v[TableQ5::FIT_BQ] = float(fit.BQ);
+        v[TableQ5::FIT_5] = float(fit.A);
+        if (!fit.all()) outside++;
     }
     t.write(path);
     std::cout << "Table " << path << ": " << t.n[0] << " x " << t.n[1] << " x " << t.n[2] << " x " << t.n[3] << " = "
@@ -176,13 +177,13 @@ int evaluate(const EosQ5& eos, const std::string& in, const std::string& out, co
             TableQ5Point w;
             t->interpolate(e/hc4, d, w);
             v[18] = w.T*HBARC; v[19] = w.mu[0]*HBARC; v[20] = w.mu[1]*HBARC; v[21] = w.mu[2]*HBARC;
-            v[22] = w.p*hc4/T4; v[23] = w.cs2; v[24] = w.inside;
+            v[22] = w.p*hc4/T4; v[23] = w.cs2; v[24] = std::min(w.fit_BQ, w.fit_5);
         }
     }
     FILE* g = std::fopen(out.c_str(), "w");
     if (!g) throw std::runtime_error("cannot write " + out);
     std::fprintf(g, "# T mu_B mu_Q mu_S mu_5 (MeV) | in_domain p/T^4 e/T^4 s/T^3 n_B/T^3 n_Q/T^3 n_S/T^3 n_5/T^3 cs2 |"
-                    " Newton inversion: T mu_B mu_Q mu_5 | table: T mu_B mu_Q mu_5 p/T^4 cs2 inside\n");
+                    " Newton inversion: T mu_B mu_Q mu_5 | table: T mu_B mu_Q mu_5 p/T^4 cs2 fit\n");
     for (const auto& v : r) { for (double a : v) std::fprintf(g, "%.10g ", a); std::fprintf(g, "\n"); }
     std::fclose(g);
     std::cout << pts.size() << " points written to " << out << "\n";
@@ -249,9 +250,9 @@ int check(const EosQ5& eos, const std::string& table) {
         for (int a = 0; a < NVAR; a++) y[a] = x[a];
         if (!(e > inv.energyMin()) || !(e < inv.energyMax()) || !inv.solve(target, y)) { unstable++; continue; }
         const auto t1 = std::chrono::steady_clock::now();
-        const double in = inv.solveOrProject(target, y);
+        const bool in = inv.solveOrProject(target, y).all();
         const double dt = seconds(t1);
-        if (in < 1.) { projected++; continue; }
+        if (!in) { projected++; continue; }
         double dmu = 0.;
         for (int a = 1; a < NVAR; a++) dmu = std::max(dmu, std::fabs(y[a] - x[a]));
         if (std::fabs(y[iT] - T) > 0.01 || dmu > 0.1) { other++; continue; }
@@ -295,7 +296,7 @@ int check(const EosQ5& eos, const std::string& table) {
         const auto t1 = std::chrono::steady_clock::now();
         t.interpolate(e/hc4, d, w);
         time_table += seconds(t1);
-        if (w.inside < 1.) continue;
+        if (w.fit_BQ < 1. || w.fit_5 < 1.) continue;
         eT.push_back(std::fabs(w.T*HBARC - T));
         eP.push_back(std::fabs(w.p*hc4/o.p - 1.)*100.);
         eB.push_back(std::fabs(w.mu[0]*HBARC - x[iB]));
@@ -312,6 +313,34 @@ int check(const EosQ5& eos, const std::string& table) {
     line("T", eT, "MeV"); line("p", eP, "%"); line("s", eS, "%"); line("mu_B", eB, "MeV"); line("mu_Q", eQ, "MeV");
     line("mu_5", e5, "MeV"); line("cs2", eC, ""); line("dp/de", eD, "");
     good = good && percentile(eP, 0.95) < 0.5 && percentile(eT, 0.95) < 0.5;
+
+    // 4. in the cold fluid almost no n_5 fits, and an n_5 that does not fit must leave p and mu_B as they are
+    if (with5 && eos.baseline == EosQ5::BEST) {
+        double worst_p = 0., worst_mu = 0.;
+        int points = 0;
+        for (int k = 0; k < 20000; k++) {
+            const double T = 50. + 20.*rnd();
+            double x[NVAR] = {T, 0.95*eos.muB_max*rnd(), withQ ? 0.4*(2*rnd() - 1)*T : 0., 0., 0.};
+            eos.fixStrangeness(x);
+            Thermo o;
+            eos.thermo(x, o);
+            const double e = EosQ5::energy(x, o), n5 = 0.1*rnd()*o.g[iT]/HC3;
+            const double target[NVAR] = {e, o.g[iB], o.g[iQ], eos.strangeness_neutral ? 0. : o.g[iS], 0.};
+            double y[NVAR];
+            if (e < std::exp(t.lo[0])*GEV_FM3 || !invt.solveOrProject(target, y).all()) continue;
+            const double d0[3] = {o.g[iB]/HC3, o.g[iQ]/HC3, 0.}, d1[3] = {d0[0], d0[1], n5};
+            TableQ5Point w0, w1;
+            t.interpolate(e/hc4, d0, w0);
+            t.interpolate(e/hc4, d1, w1);
+            if (w0.fit_BQ < 1.) continue;
+            points++;
+            worst_p = std::max(worst_p, std::fabs(w1.p/w0.p - 1.)*100.);
+            worst_mu = std::max(worst_mu, std::fabs(w1.mu[0] - w0.mu[0])*HBARC);
+        }
+        std::cout << "4. n_5 up to 0.1 s added to " << points << " points with 50 < T < 70 MeV: largest change " << worst_p
+                  << " % in p and " << worst_mu << " MeV in mu_B\n";
+        if (eos.description.find("chi5 lattice") != std::string::npos) good = good && worst_p < 0.5 && worst_mu < 1.;
+    }
     std::cout << (good ? "\nOK\n" : "\nFAILED\n");
     return good ? 0 : 1;
 }

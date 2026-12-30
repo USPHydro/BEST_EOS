@@ -12,7 +12,7 @@ From the root of the repository:
 make                                                # the BEST code, ./EoS
 ./EoS -R0:600 -LH param_file.cfg                    # writes CROSSOVER_T155/ (add F for the smoothed lattice pressure)
 make -C q5                                          # this code, ./EoS_Q5
-./EoS_Q5 q5/param_q5.cfg table EOS_Q5.bin           # table for PRAIA: 60 MB, 30 s with 2 cores
+./EoS_Q5 q5/param_q5.cfg table EOS_Q5.bin           # table for PRAIA: 68 MB, 50 s with 2 cores
 ./EoS_Q5 q5/param_q5.cfg check EOS_Q5.bin           # tests, must end with OK
 python3 q5/plots.py q5/param_q5.cfg EOS_Q5.bin figures
 ```
@@ -27,7 +27,7 @@ Other commands:
   `T mu_B mu_Q mu_5` (MeV, one per line). It also inverts each point, with Newton's method and with the table.
   The first line of the output names the columns.
 - `./EoS_Q5 <param> table2d <folder>` writes `EOS_1.dat` to `EOS_7.dat` in (e, n_B), the format of PRAIA with
-  `eos = 2`. It replaces `utilities/mapEOS_TmuB_to_enB_test.py` and takes 20 s.
+  `eos = 2`. It replaces `utilities/mapEOS_TmuB_to_enB_test.py` and takes 6 s with 2 cores.
 
 ## Physics
 
@@ -66,15 +66,18 @@ There is one exception. For T below 150 MeV and mu_B above 420 MeV (500 MeV with
 with the hadron gas makes the pressure unstable, and another solution can exist beyond that region. A state is accepted only if
 stable states connect it to mu = 0 at the same energy density.
 
-Densities that do not fit in the domain (mu_B <= 600 MeV, mu_Q <= 1.5 T, mu_5 <= 1.8 T, positive susceptibilities) are
-multiplied by the largest factor < 1 that fits. The table stores that factor, so that PRAIA can count these points.
-In the table, 48 % of the points are of this kind: the corners, where the three densities are large together.
+Some densities do not fit in the domain (mu_B <= 600 MeV, mu_Q <= 1.5 T, mu_5 <= 1.8 T, positive susceptibilities).
+There the state is that of reduced densities. n_5 is reduced first, down to the largest value that fits, and n_B and n_Q
+are reduced, by the same factor, only if they do not fit with n_5 = 0. An n_5 that does not fit then leaves the response to
+n_B and n_Q as it is, which matters in the cold fluid: below 100 MeV chi_5 is so small that almost no n_5 fits. The table
+stores the two factors, `fit_BQ` and `fit_5`, so that PRAIA can count these points. In the table, 48 % of the points are of
+this kind: the corners, where the three densities are large together.
 
 ## Table
 
 `table_q5.h` writes, reads and interpolates the table, and is the same file in PRAIA. A text header is followed by
 float32 values on the grid [ln e][t_B][t_Q][t_5], with t_X = n_X/(e^{3/4} Y_X(e)): the position in the table is
-computed, not searched. The columns are p/e, T/e^{1/4}, c_s^2, mu_X/e^{1/4} and the factor above. The derivatives
+computed, not searched. The columns are p/e, T/e^{1/4}, c_s^2, mu_X/e^{1/4} and the two factors above. The derivatives
 of p, T and mu are those of the interpolation, so they are consistent with the interpolated p, T and mu.
 
 With one point in n_Q or n_5 (`table_nQ = 1`, `table_n5 = 1`) that charge is left out of the equation of state.

@@ -6,7 +6,7 @@
 //
 // Everything in the table is dimensionless, in units hbar = c = k_B = 1:
 //   axes      ln(e [GeV/fm^3]),  t_X = y_X/Y_X(e) with y_X = n_X/e^{3/4}, for X = B, Q, 5
-//   columns   p/e, T/e^{1/4}, c_s^2, mu_B/e^{1/4}, mu_Q/e^{1/4}, mu_5/e^{1/4}, inside
+//   columns   p/e, T/e^{1/4}, c_s^2, mu_B/e^{1/4}, mu_Q/e^{1/4}, mu_5/e^{1/4}, fit_BQ, fit_5
 // Y_X(e) is slightly above the largest y_X that the equation of state allows at that energy density, so the
 // points follow the domain. The ratios change slowly, which keeps the table small, and the position in the
 // table is found directly, without a search.
@@ -14,8 +14,9 @@
 // Symmetries: p(n_B, n_Q, n_5) = p(-n_B, -n_Q, n_5) = p(n_B, n_Q, -n_5), so only n_B >= 0 and
 // n_5 >= 0 are stored. An axis with one point is an ignored charge.
 //
-// inside = 1 where the equation of state has a solution in its domain. Elsewhere the state is that
-// of the densities multiplied by inside < 1, the largest fraction that fits at that energy density.
+// fit_BQ = fit_5 = 1 where the equation of state has a solution in its domain. Elsewhere the state is that of
+// the densities fit_BQ n_B, fit_BQ n_Q and fit_5 n_5, the largest that fit at that energy density. n_5 is the
+// first to be reduced, and n_B and n_Q are reduced only if they do not fit with n_5 = 0.
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +29,8 @@
 #include <vector>
 
 struct TableQ5Point {           // units of fm
-    double p, T, s, cs2, inside;
+    double p, T, s, cs2;
+    double fit_BQ, fit_5;       // parts of n_B, n_Q and of n_5 that the state has
     double mu[3];               // B, Q, 5
     double dp_de, dT_de, dmu_de[3];
     double dp_dn[3], dT_dn[3], dmu_dn[3][3];    // dmu_dn[a][b] = d mu_a/d n_b
@@ -36,8 +38,8 @@ struct TableQ5Point {           // units of fm
 
 class TableQ5 {
 public:
-    static constexpr int NQ = 7;
-    enum { P = 0, TEMP = 1, CS2 = 2, MUB = 3, MUQ = 4, MU5 = 5, INSIDE = 6 };
+    static constexpr int NQ = 8;
+    enum { P = 0, TEMP = 1, CS2 = 2, MUB = 3, MUQ = 4, MU5 = 5, FIT_BQ = 6, FIT_5 = 7 };
     static constexpr double hbarc_GeV = 0.1973269804;
 
     int n[4] = {1, 1, 1, 1};                    // points in ln e, t_B, t_Q, t_5
@@ -53,7 +55,7 @@ public:
     void write(const std::string& path) const {
         std::ofstream f(path, std::ios::binary);
         if (!f) throw std::runtime_error("cannot write " + path);
-        f << "EOS_Q5 1\n";
+        f << "EOS_Q5 2\n";
         std::istringstream lines(comment);
         for (std::string line; std::getline(lines, line);) f << "# " << line << "\n";
         f.precision(17);
@@ -65,7 +67,7 @@ public:
             for (double y : ymax[a]) f << " " << y;
             f << "\n";
         }
-        f << "columns p/e T/e^0.25 cs2 muB/e^0.25 muQ/e^0.25 mu5/e^0.25 inside\n";
+        f << "columns p/e T/e^0.25 cs2 muB/e^0.25 muQ/e^0.25 mu5/e^0.25 fit_BQ fit_5\n";
         f << "data float32\n";
         f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()*sizeof(float)));
         if (!f) throw std::runtime_error("error while writing " + path);
@@ -76,7 +78,7 @@ public:
         if (!f) throw std::runtime_error("cannot open the table " + path);
         std::string line, key;
         std::getline(f, line);
-        if (line.rfind("EOS_Q5 1", 0) != 0) throw std::runtime_error(path + " is not a table of BEST_EOS_Q5");
+        if (line.rfind("EOS_Q5 2", 0) != 0) throw std::runtime_error(path + " is not a table of this version of BEST_EOS_Q5");
         const std::string name[3] = {"Y_B", "Y_Q", "Y_5"};
         bool ok = false;
         while (std::getline(f, line)) {
@@ -144,7 +146,8 @@ public:
         o.p = e*f[P];
         o.T = e14*f[TEMP];
         o.cs2 = f[CS2];
-        o.inside = f[INSIDE];
+        o.fit_BQ = f[FIT_BQ];
+        o.fit_5 = f[FIT_5];
         o.dp_de = de(P, 1.);
         o.dT_de = de(TEMP, 0.25)/e34;
         for (int b = 0; b < 3; b++) {
@@ -157,10 +160,10 @@ public:
             o.mu[a] = flip[a]*e14*f[q];
             o.dmu_de[a] = flip[a]*de(q, 0.25)/e34;
             for (int b = 0; b < 3; b++) o.dmu_dn[a][b] = flip[a]*flip[b]*g[q][b+1]/(e14*e14);
-            mun += f[q]*y[a];
+            mun += f[q]*y[a]*(a < 2 ? o.fit_BQ : o.fit_5);
         }
         // e + p = T s + sum mu_X n_X, with the densities of the state that is in the table
-        o.s = e34*std::max(0., 1. + f[P] - o.inside*mun)/std::max(f[TEMP], 1e-30);
+        o.s = e34*std::max(0., 1. + f[P] - mun)/std::max(f[TEMP], 1e-30);
     }
 
 private:
